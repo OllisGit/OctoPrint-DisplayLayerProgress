@@ -125,22 +125,30 @@ $(function () {
                 return patchedFileItemHtml;
             });
 
-            var element = $("#state").find(".accordion-inner .progress");
-            if (element.length) {
-                element.before("<span id='dlp-stateOutputMessage'></span>");
-
-                self.stateMessage.subscribe(function(newValue){
-                    $("#dlp-stateOutputMessage").html(newValue);
-                });
-
-//                // call backend for update navbar and printer-display
-                OctoPrint.get("api/plugin/"+PLUGIN_ID);
-            }
-
             $("#layerExpressionTextArea").numberedtextarea();
         };
 
         self.onAllBound = function() {
+            var element = $("#state").find(".accordion-inner .progress");
+            if (element.length) {
+                if (!$("#dlp-stateOutputMessage").length) {
+                    element.before("<span id='dlp-stateOutputMessage'></span>");
+
+                    self.stateMessage.subscribe(function(newValue){
+                        $("#dlp-stateOutputMessage").html(newValue);
+                    });
+                }
+
+                if (self.stateMessage()) {
+                    $("#dlp-stateOutputMessage").html(self.stateMessage());
+                }
+
+//                // call backend for update navbar and printer-display
+                OctoPrint.get("api/plugin/"+PLUGIN_ID);
+            } else {
+                console.warn("DisplayLayerProgress: Could not find state panel progress element");
+            }
+
             self.defaultBrowserTitleMessage = document.title;
             self.settingsViewModel.settings.plugins.DisplayLayerProgress.showOnBrowserTitle.subscribe(function(newValue){
                 if (newValue == false){
