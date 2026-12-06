@@ -125,7 +125,12 @@ $(function () {
                 return patchedFileItemHtml;
             });
 
-            var element = $("#state").find(".accordion-inner .progress");
+            // OctoPrint 2.0 creates the progress bar during Knockout binding,
+            // after onStartup. Anchor to the static template element first.
+            var element = $("#state").find("[data-bind*='progressbar:']").first();
+            if (!element.length) {
+                element = $("#state").find(".accordion-inner .progress").first();
+            }
             if (element.length) {
                 element.before("<span id='dlp-stateOutputMessage'></span>");
 
