@@ -105,5 +105,31 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.session.downloads, 0)
 
 
+    def test_first_layer_does_not_compare_missing_duration_to_integer(self):
+        # Exercise the actual plugin's filament-change prediction condition
+        # without importing OctoPrint or duplicating the condition.
+        import ast
+        from types import SimpleNamespace
+        source = (Path(__file__).resolve().parents[1] /
+                  "octoprint_DisplayLayerProgress" / "__init__.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        update = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == "_updateDisplay")
+        condition = next(n.test for n in ast.walk(update)
+                         if isinstance(n, ast.If)
+                         and "layerDiff" in ast.unparse(n.test)
+                         and "_lastLayerDurationInSeconds" in ast.unparse(n.test))
+        expr = compile(ast.Expression(condition), "<prediction guard>", "eval")
+        for layer, duration, diff, expected in [
+            (0, "-", 0, False), (1, "-", -1, False),
+            (2, "-", 3, False), (2, 0, 3, False),
+            (2, 10, 3, True), (2, 10, -1, False),
+        ]:
+            self.assertEqual(eval(expr, {}, {
+                "self": SimpleNamespace(_lastLayerDurationInSeconds=duration),
+                "currenLayerNumber": layer, "layerDiff": diff,
+            }), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -747,7 +747,13 @@ class DisplaylayerprogressPlugin(
         return reason
 
     def _executeUpdateDisplayTimer(self):
+        try:
+            self._updateDisplayTimerTick()
+        except Exception:
+            # RepeatedTimer stops permanently if its callback raises.
+            self._logger.exception('DisplayLayerProgress timer update failed')
 
+    def _updateDisplayTimerTick(self):
         updateReason = self._pollMoonrakerProgress()
         self._readTemperatures()
         # Toggle PrinterDisplay
@@ -872,7 +878,9 @@ class DisplaylayerprogressPlugin(
 
             layerDiff = self._nextM600Layer - currenLayerNumber
             # Only calculate the M600 time if the layer one is already printed
-            if (layerDiff >= 0 and self._lastLayerDurationInSeconds > 0 and currenLayerNumber > 1):
+            if (currenLayerNumber > 1 and layerDiff >= 0
+                    and isinstance(self._lastLayerDurationInSeconds, (int, float))
+                    and self._lastLayerDurationInSeconds > 0):
                 layerDuration = self._lastLayerDurationInSeconds
                 # for a better precision, take avarage layerDuration and not the last one
                 if (type(self._averageLayerDurationInSeconds) == int and int(self._averageLayerDurationInSeconds) > 0):
