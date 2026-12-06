@@ -28,6 +28,7 @@ from octoprint_DisplayLayerProgress import stringUtils
 from octoprint_DisplayLayerProgress.CachedSettings import CachedSettings
 from octoprint_DisplayLayerProgress.CommandQueue import CommandQueue
 from octoprint_DisplayLayerProgress.LayerExpression import LayerExpression
+from octoprint_DisplayLayerProgress.moonraker_progress import MoonrakerProgress, connection_params
 
 ################
 #### DEBUGGING FEATURE
@@ -362,6 +363,9 @@ class DisplaylayerprogressPlugin(
         self._parseLayerExpressions(self._cachedSettings.getStringValue(SETTINGS_KEY_LAYER_EXPRESSIONS))
         self._layerDetectorFileProcessor = None
         self._layerDetectorFileProcessorLastProcessedFilename = None
+        self._moonraker_progress = MoonrakerProgress(self._logger)
+        self._moonraker_generation = 0
+        self._moonraker_layer_clock = None
 
 
     def _initializeEventLogger(self):
@@ -391,6 +395,8 @@ class DisplaylayerprogressPlugin(
                            **kwargs):
 
         self._layerDetectorFileProcessorLastProcessedFilename = None
+        if connection_params(self._printer):
+            return file_object
         fileName = file_object.filename
 
         if not octoprint.filemanager.valid_file_type(fileName, type="gcode"):
@@ -464,6 +470,8 @@ class DisplaylayerprogressPlugin(
 
     # do the stuff in async-way
     def sendingGCodeHookWorkerMethod(self, commandAsString):
+        if connection_params(self._printer):
+            return  # Moonraker, not queued commands, owns live progress.
         # layer
         if commandAsString.startswith(LAYER_MESSAGE_PREFIX):
 
@@ -636,6 +644,7 @@ class DisplaylayerprogressPlugin(
         self._fanSpeed = NOT_PRESENT
 
         self._startLayerTime = None
+        self._moonraker_layer_clock = None
         self._layerDurationDeque = deque(maxlen=self._cachedSettings.getIntValue(SETTINGS_KEY_LAYER_AVARAGE_DURATION_COUNT))
         self._currentHeightFloat = 0.0
 
@@ -705,8 +714,41 @@ class DisplaylayerprogressPlugin(
                               )
         pass
 
+    def _pollMoonrakerProgress(self):
+        generation = self._moonraker_generation
+        data = self._moonraker_progress.poll(self._printer, generation)
+        if data is None or generation != self._moonraker_generation:
+            return UPDATE_DISPLAY_REASON_TIMER_TRIGGER
+        reason = UPDATE_DISPLAY_REASON_TIMER_TRIGGER
+        self._currentFilename = data['filename']
+        offset = self._cachedSettings.getIntValue(SETTINGS_KEY_LAYER_OFFSET)
+        if data['total'] is not None:
+            self._layerTotalCountWithoutOffset = int(data['total'])
+        if data['height'] is not None:
+            self._totalHeight = '%.2f' % data['height']
+        if data['z'] is not None:
+            height = '%.2f' % data['z']
+            if self._currentHeight != height:
+                self._currentHeightFloat = data['z']
+                self._currentHeight = height
+                reason = UPDATE_DISPLAY_REASON_HEIGHT_CHANGED
+        if data['current'] is not None:
+            layer = int(data['current'])
+            current = str(layer + offset)
+            if current != self._currentLayer:
+                clock = self._moonraker_layer_clock
+                duration = data['print_duration']
+                if duration is not None:
+                    if clock is not None and layer == clock[0] + 1 and clock[0] > 0 and duration >= clock[1]:
+                        self._layerDurationDeque.append(timedelta(seconds=duration - clock[1]))
+                    self._moonraker_layer_clock = (layer, duration)
+                self._currentLayer = current
+                reason = UPDATE_DISPLAY_REASON_LAYER_CHANGED
+        return reason
+
     def _executeUpdateDisplayTimer(self):
 
+        updateReason = self._pollMoonrakerProgress()
         self._readTemperatures()
         # Toggle PrinterDisplay
         if (self._cachedSettings.getBooleanValue(SETTINGS_KEY_PRINTERDISPLAY_TOGGLE_ENABLED)):
@@ -715,7 +757,7 @@ class DisplaylayerprogressPlugin(
             else:
                 self._currentPrinterDisplayMessagePattern = self._cachedSettings.getStringValue(SETTINGS_KEY_PRINTERDISPLAY_MESSAGEPATTERN)
 
-        self._updateDisplay(UPDATE_DISPLAY_REASON_TIMER_TRIGGER)
+        self._updateDisplay(updateReason)
 
 
     def _readTemperatures(self):
@@ -1341,6 +1383,7 @@ class DisplaylayerprogressPlugin(
 
     def on_shutdown(self):
         self._stopUpdateDisplayTimer()
+        self._moonraker_progress.close()
 
     def _startUpdateDisplayToggleTimer(self):
         if (self._updateDisplayTimer != None):
@@ -1431,6 +1474,9 @@ class DisplaylayerprogressPlugin(
             self._currentFilename = selectedFilename
 
             self._updateDisplay(UPDATE_DISPLAY_REASON_FRONTEND_CALL)
+
+            if connection_params(self._printer):
+                return  # Virtual-SD metadata and layers are supplied by Moonraker.
 
             if (fileLocation == octoprint.filemanager.FileDestinations.SDCARD):
                 errorMessage = "Files on SDCard not supported for layer analyse"
@@ -1551,6 +1597,7 @@ class DisplaylayerprogressPlugin(
 
         elif event == Events.PRINT_STARTED:
 
+            self._moonraker_generation += 1
             self.stopWatchOn = True
             self.stopWatchValue = 0
 
@@ -1573,6 +1620,7 @@ class DisplaylayerprogressPlugin(
 
         elif event in (Events.PRINT_DONE, Events.PRINT_FAILED, Events.PRINT_CANCELLED):
 
+            self._moonraker_generation += 1
             self.stopWatchOn = False
             # print("##################################### " + str(self.stopWatchValue))
             self.stopWatchValue = 0
@@ -1818,6 +1866,9 @@ class DisplaylayerprogressPlugin(
 
     # ~~ Softwareupdate hook
     def get_update_information(self):
+        return {}  # Fork has no release channel yet; install explicitly from GitHub.
+
+    def _upstream_update_information(self):
         # Define the configuration for your plugin to use with the Software Update
         # Plugin here. See https://github.com/foosel/OctoPrint/wiki/Plugin:-Software-Update
         # for details.

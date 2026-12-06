@@ -1,3 +1,23 @@
+# DisplayLayerProgressRaker (experimental)
+
+This fork keeps the original DisplayLayerProgress plugin identifier, UI and settings. It uses the active OctoPrint Moonraker Connector connection to read Klipper status over HTTP (including the configured API key). No additional Moonraker connection settings are required.
+
+- Native current and total layers take precedence if present.
+- Without native layer statistics, the adapter reads the actual virtual-SD G-code once per print and indexes PrusaSlicer/Slic3r layer comments, numbered Cura-style comments or legacy DisplayLayerProgress markers by byte position. Unsupported marker formats remain unknown rather than estimating layer from height or percentage.
+- Current height is the commanded G-code Z position (including Z hops); total object height is Moonraker file metadata.
+- Polls on the existing display timer (default three seconds), including while paused. Existing serial printing remains supported. The adapter does not insert layer markers when connected via Moonraker. Existing physical LCD output settings remain unchanged.
+- This is a replacement for the original plugin, not a second plugin. Upstream automatic updates are disabled until this fork has its own release channel. Install only while idle.
+
+Experimental branch install URL (OctoPrint Plugin Manager > Get More > From URL):
+
+https://github.com/Drzet/DisplayLayerProgressRaker/archive/refs/heads/moonraker-layer-progress.zip
+
+If replacing a cached upstream version, uninstall the old plugin without deleting its settings, restart OctoPrint, then install the fork and restart again.
+
+Adapter tests: `python -m unittest discover -s tests` (requires requests). Live OctoPrint/Moonraker integration has not yet been tested.
+
+## Upstream documentation
+
 # DisplayLayerProgress
 
 [![Version](https://img.shields.io/badge/dynamic/json.svg?color=brightgreen&label=version&url=https://api.github.com/repos/OllisGit/OctoPrint-DisplayLayerProgress/releases&query=$[0].name)]()
